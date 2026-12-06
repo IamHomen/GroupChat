@@ -6,6 +6,8 @@ import type { Group, UserProfile } from "@/lib/types";
 import { useGroupInvites, useMembers } from "@/lib/hooks";
 import { deleteInvite, leaveGroup, sendInvite } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
+import Avatar from "./Avatar";
+import { CloseIcon } from "./icons";
 
 interface Props {
   group: Group;
@@ -32,7 +34,7 @@ export default function MembersPanel({ group, me, onClose }: Props) {
     try {
       const sent = await sendInvite(group, me, username);
       setUsername("");
-      setNotice(`Invitation sent to @${sent}.`);
+      setNotice(`Invite sent to @${sent}.`);
     } catch (err) {
       setError(friendlyError(err));
     } finally {
@@ -60,66 +62,86 @@ export default function MembersPanel({ group, me, onClose }: Props) {
   }
 
   return (
-    <aside className="panel">
+    <aside className="panel" aria-label="Members">
       <header className="panel-head">
-        <strong>Members</strong>
-        <button className="btn ghost small" onClick={onClose}>
-          ✕
+        <h3>Members</h3>
+        <button className="btn btn-quiet icon-btn" onClick={onClose} aria-label="Close members">
+          <CloseIcon />
         </button>
       </header>
 
-      <ul className="list">
-        {members.map((m) => (
-          <li key={m.uid} className="member">
-            <span className="avatar small">{m.username.slice(0, 1).toUpperCase()}</span>
-            <span>@{m.username}</span>
-            {m.uid === group.ownerId && <span className="badge">owner</span>}
-            {m.uid === me.uid && <span className="muted small">(you)</span>}
-          </li>
-        ))}
-      </ul>
+      <div className="panel-body">
+        <section className="panel-section">
+          <h4>In this group ({group.memberIds.length})</h4>
+          <ul>
+            {members.map((m) => (
+              <li key={m.uid} className="member">
+                <Avatar name={m.username} size={32} />
+                <span className="member-name">
+                  @{m.username}
+                  {m.uid === me.uid ? " (you)" : ""}
+                </span>
+                {m.uid === group.ownerId && <span className="badge">Owner</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
 
-      {isOwner && (
-        <>
-          <h4>Invite by username</h4>
-          <form className="row" onSubmit={onInvite}>
-            <input
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="@username"
-              required
-            />
-            <button className="btn primary small" disabled={busy}>
-              Invite
-            </button>
-          </form>
-          {notice && <p className="success">{notice}</p>}
+        {isOwner ? (
+          <section className="panel-section">
+            <h4>Invite someone</h4>
+            <form className="invite-form" onSubmit={onInvite}>
+              <label className="prefix-field">
+                <span aria-hidden="true">@</span>
+                <input
+                  className="bare"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="username"
+                  aria-label="Username to invite"
+                  autoCapitalize="none"
+                  required
+                />
+              </label>
+              <button className="btn btn-primary" disabled={busy}>
+                {busy ? "Sending…" : "Send invite"}
+              </button>
+            </form>
+            {notice && <p className="success">{notice}</p>}
+          </section>
+        ) : (
+          <p className="muted small">Only the group owner can invite people.</p>
+        )}
 
-          {pending.length > 0 && (
-            <>
-              <h4>Pending invitations</h4>
-              <ul className="list">
-                {pending.map((p) => (
-                  <li key={p.id} className="member">
-                    <span className="grow">@{p.toUsername}</span>
-                    <button className="btn ghost small" onClick={() => onCancel(p.id)}>
-                      Cancel
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </>
-      )}
+        {isOwner && pending.length > 0 && (
+          <section className="panel-section">
+            <h4>Waiting for a reply</h4>
+            <ul>
+              {pending.map((p) => (
+                <li key={p.id} className="member">
+                  <Avatar name={p.toUsername} size={32} />
+                  <span className="member-name grow">@{p.toUsername}</span>
+                  <button className="btn btn-quiet btn-sm" onClick={() => onCancel(p.id)}>
+                    Cancel invite
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
-      {error && <p className="error">{error}</p>}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
 
-      {!isOwner && (
-        <button className="btn danger" onClick={onLeave}>
-          Leave group
-        </button>
-      )}
+        {!isOwner && (
+          <button className="btn btn-danger btn-block" onClick={onLeave}>
+            Leave group
+          </button>
+        )}
+      </div>
     </aside>
   );
 }

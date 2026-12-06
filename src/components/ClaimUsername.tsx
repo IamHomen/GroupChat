@@ -29,23 +29,33 @@ export default function ClaimUsername() {
 
   return (
     <div className="center">
-      <form className="card auth-card" onSubmit={onSubmit}>
-        <h1>Pick a username</h1>
-        <p className="muted">Others will use it to invite you to groups.</p>
-        <label>
+      <form className="auth-solo auth-form" onSubmit={onSubmit}>
+        <h2>Pick a username</h2>
+        <p className="muted">Friends use it to invite you to their groups.</p>
+
+        <label className="field">
           Username
           <input
+            className="input"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="e.g. alex_99"
+            placeholder="alex_99"
+            autoCapitalize="none"
             required
           />
+          <span className="field-hint">3–20 characters: letters, numbers or underscores.</span>
         </label>
-        {error && <p className="error">{error}</p>}
-        <button className="btn primary" disabled={busy}>
+
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+
+        <button className="btn btn-primary btn-block" disabled={busy}>
           {busy ? "Saving…" : "Continue"}
         </button>
-        <button type="button" className="btn ghost" onClick={() => logout()}>
+        <button type="button" className="btn btn-quiet btn-block" onClick={() => logout()}>
           Sign out
         </button>
       </form>

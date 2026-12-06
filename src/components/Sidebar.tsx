@@ -7,6 +7,8 @@ import { useAuth } from "@/context/AuthContext";
 import { useMyGroups, useMyInvites } from "@/lib/hooks";
 import { acceptInvite, createGroup, deleteInvite } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
+import Avatar from "./Avatar";
+import { CloseIcon, LogoutIcon, PlusIcon } from "./icons";
 
 export default function Sidebar() {
   const { user, profile, logout } = useAuth();
@@ -64,36 +66,59 @@ export default function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <header className="sidebar-head">
-        <div>
-          <strong>@{profile?.username}</strong>
-          <div className="muted small">Signed in</div>
-        </div>
-        <button className="btn ghost small" onClick={() => logout()}>
-          Sign out
+      <header className="side-head">
+        <h1 className="side-title">Chats</h1>
+        <button
+          className="btn btn-quiet icon-btn"
+          onClick={() => {
+            setCreating((v) => !v);
+            setError("");
+          }}
+          aria-label={creating ? "Cancel new group" : "New group"}
+          aria-expanded={creating}
+        >
+          {creating ? <CloseIcon /> : <PlusIcon />}
         </button>
       </header>
 
-      {invites.length > 0 && (
-        <section className="section">
-          <h3>Invitations ({invites.length})</h3>
-          <ul className="list">
+      <div className="side-body">
+        {creating && (
+          <form className="new-form" onSubmit={onCreate}>
+            <input
+              className="input"
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Group name"
+              aria-label="Group name"
+              maxLength={60}
+            />
+            <button className="btn btn-primary">Create group</button>
+          </form>
+        )}
+
+        {error && (
+          <p className="error side-note" role="alert">
+            {error}
+          </p>
+        )}
+
+        {invites.length > 0 && (
+          <ul className="invites" aria-label="Invitations">
             {invites.map((inv) => (
-              <li key={inv.id} className="invite">
-                <div>
-                  <strong>{inv.groupName}</strong>
-                  <div className="muted small">from @{inv.fromUsername}</div>
-                </div>
-                <div className="row">
+              <li key={inv.id} className="invite-card">
+                <strong>{inv.groupName}</strong>
+                <span className="small">@{inv.fromUsername} invited you</span>
+                <div className="invite-actions">
                   <button
-                    className="btn primary small"
+                    className="btn btn-primary btn-sm"
                     disabled={busyId === inv.id}
                     onClick={() => onAccept(inv.id)}
                   >
                     Join
                   </button>
                   <button
-                    className="btn ghost small"
+                    className="btn btn-quiet btn-sm"
                     disabled={busyId === inv.id}
                     onClick={() => onDecline(inv.id)}
                   >
@@ -103,53 +128,49 @@ export default function Sidebar() {
               </li>
             ))}
           </ul>
-        </section>
-      )}
-
-      <section className="section grow">
-        <div className="section-head">
-          <h3>Your groups</h3>
-          <button className="btn small" onClick={() => setCreating((v) => !v)}>
-            {creating ? "Cancel" : "+ New"}
-          </button>
-        </div>
-
-        {creating && (
-          <form className="row" onSubmit={onCreate}>
-            <input
-              autoFocus
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Group name"
-              maxLength={60}
-            />
-            <button className="btn primary small">Create</button>
-          </form>
         )}
-
-        {error && <p className="error">{error}</p>}
 
         {loading ? (
-          <p className="muted small">Loading…</p>
+          <p className="muted small side-note">Loading chats…</p>
         ) : groups.length === 0 ? (
-          <p className="muted small">No groups yet. Create one or ask for an invite.</p>
+          <p className="muted side-note">
+            No chats yet. Create a group, or ask a friend to invite you.
+          </p>
         ) : (
-          <ul className="list">
-            {groups.map((g) => (
-              <li key={g.id}>
-                <Link
-                  href={`/chat/${g.id}`}
-                  className={g.id === params.groupId ? "group-link active" : "group-link"}
-                >
-                  <span className="avatar">{g.name.slice(0, 1).toUpperCase()}</span>
-                  <span className="group-name">{g.name}</span>
-                  <span className="muted small">{g.memberIds.length}</span>
-                </Link>
-              </li>
-            ))}
+          <ul className="group-list">
+            {groups.map((g) => {
+              const active = g.id === params.groupId;
+              return (
+                <li key={g.id}>
+                  <Link
+                    href={`/chat/${g.id}`}
+                    className={active ? "group-item active" : "group-item"}
+                    aria-current={active ? "page" : undefined}
+                  >
+                    <Avatar name={g.name} size={44} square />
+                    <span className="grow">
+                      <span className="group-name" style={{ display: "block" }}>
+                        {g.name}
+                      </span>
+                      <span className="group-sub">
+                        {g.memberIds.length} member{g.memberIds.length === 1 ? "" : "s"}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         )}
-      </section>
+      </div>
+
+      <footer className="side-foot">
+        <Avatar name={profile?.username ?? "?"} size={36} />
+        <span className="grow me-name">@{profile?.username}</span>
+        <button className="btn btn-quiet icon-btn" onClick={() => logout()} aria-label="Sign out">
+          <LogoutIcon />
+        </button>
+      </footer>
     </aside>
   );
 }

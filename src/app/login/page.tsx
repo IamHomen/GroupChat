@@ -11,6 +11,7 @@ import { auth } from "@/lib/firebase";
 import { claimUsername, validateUsername } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
 import { useAuth } from "@/context/AuthContext";
+import { BubbleIcon } from "@/components/icons";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -52,72 +53,123 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="center">
-      <form className="card auth-card" onSubmit={onSubmit}>
-        <h1>Group Chat</h1>
-        <p className="muted">Private groups. Invite people by username.</p>
-
-        <div className="tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "signin"}
-            className={mode === "signin" ? "tab active" : "tab"}
-            onClick={() => setMode("signin")}
-          >
-            Sign in
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "signup"}
-            className={mode === "signup" ? "tab active" : "tab"}
-            onClick={() => setMode("signup")}
-          >
-            Create account
-          </button>
+    <div className="auth">
+      <section className="stage">
+        <div className="stage-brand">
+          <span className="stage-mark">
+            <BubbleIcon width={20} height={20} />
+          </span>
+          Group Chat
         </div>
 
-        {mode === "signup" && (
-          <label>
-            Username
+        <div>
+          <h1 className="stage-title">Private rooms for your people.</h1>
+          <p className="stage-sub">
+            Create a group, invite friends by username, and keep the conversation
+            with the people you chose.
+          </p>
+        </div>
+
+        <div className="demo" aria-hidden="true">
+          <div className="demo-ticket">
+            <span>
+              <strong>@maya</strong> invited you to Sunday plans
+            </span>
+            <span className="demo-chip">Join</span>
+          </div>
+          <div className="demo-row">
+            <span className="demo-avatar">M</span>
+            <span className="demo-bubble">Sunday at 4? I&apos;ll bring the speakers.</span>
+          </div>
+          <div className="demo-row mine">
+            <span className="demo-bubble">I&apos;m on snacks.</span>
+          </div>
+        </div>
+
+        <span className="at-glyph" aria-hidden="true">
+          @
+        </span>
+      </section>
+
+      <section className="auth-panel">
+        <form className="auth-form" onSubmit={onSubmit}>
+          <h2>{mode === "signup" ? "Create your account" : "Welcome back"}</h2>
+
+          <div className="seg" role="tablist" aria-label="Account">
+            <button
+              type="button"
+              role="tab"
+              className="seg-btn"
+              aria-selected={mode === "signin"}
+              onClick={() => setMode("signin")}
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="seg-btn"
+              aria-selected={mode === "signup"}
+              onClick={() => setMode("signup")}
+            >
+              Create account
+            </button>
+          </div>
+
+          {mode === "signup" && (
+            <label className="field">
+              Username
+              <input
+                className="input"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="alex_99"
+                autoComplete="username"
+                autoCapitalize="none"
+                required
+              />
+              <span className="field-hint">
+                3–20 characters: letters, numbers or underscores. Friends use it to invite you.
+              </span>
+            </label>
+          )}
+
+          <label className="field">
+            Email
             <input
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="e.g. alex_99"
-              autoComplete="username"
+              className="input"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
               required
             />
           </label>
-        )}
-        <label>
-          Email
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            autoComplete="email"
-            required
-          />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete={mode === "signup" ? "new-password" : "current-password"}
-            minLength={6}
-            required
-          />
-        </label>
 
-        {error && <p className="error">{error}</p>}
+          <label className="field">
+            Password
+            <input
+              className="input"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
+              minLength={6}
+              required
+            />
+          </label>
 
-        <button className="btn primary" disabled={busy}>
-          {busy ? "Please wait…" : mode === "signup" ? "Create account" : "Sign in"}
-        </button>
-      </form>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+
+          <button className="btn btn-primary btn-block" disabled={busy}>
+            {busy ? "Please wait…" : mode === "signup" ? "Create account" : "Sign in"}
+          </button>
+        </form>
+      </section>
     </div>
   );
 }
