@@ -14,8 +14,12 @@ service cloud.firestore {
       return signedIn() && request.auth.uid in get(groupPath(groupId)).data.memberIds;
     }
 
+    function isNotMuted(groupId) {
+      return !('mutedIds' in get(groupPath(groupId)).data)
+        || !(request.auth.uid in get(groupPath(groupId)).data.mutedIds);
+    }
+
     // username -> uid lookup, used to enforce uniqueness and to invite by username.
-    // Single lookups only; the list of usernames cannot be enumerated.
     match /usernames/{username} {
       allow get: if signedIn();
       allow list: if false;
@@ -31,12 +35,26 @@ service cloud.firestore {
       allow list: if false;
       allow create: if signedIn()
         && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['uid', 'username', 'createdAt'])
+        && request.resource.data.keys().hasOnly([
+          'uid', 'username', 'bio', 'statusText', 'statusExpiresAtMs',
+          'lastActiveAtMs', 'lastRead', 'bookmarks', 'preferences', 'createdAt'
+        ])
         && request.resource.data.uid == uid
         && request.resource.data.username is string
-        // the username must be claimed in the same transaction
         && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid;
-      allow update, delete: if false;
+      allow update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'bio', 'statusText', 'statusExpiresAtMs', 'lastActiveAtMs', 'lastRead', 'bookmarks', 'preferences'
+        ])
+        && (!('bio' in request.resource.data) || (request.resource.data.bio is string && request.resource.data.bio.size() <= 160))
+        && (!('statusText' in request.resource.data) || (request.resource.data.statusText is string && request.resource.data.statusText.size() <= 32))
+        && (!('statusExpiresAtMs' in request.resource.data) || request.resource.data.statusExpiresAtMs == null || request.resource.data.statusExpiresAtMs is int)
+        && (!('lastActiveAtMs' in request.resource.data) || request.resource.data.lastActiveAtMs == null || request.resource.data.lastActiveAtMs is int)
+        && (!('lastRead' in request.resource.data) || request.resource.data.lastRead is map)
+        && (!('bookmarks' in request.resource.data) || (request.resource.data.bookmarks is list && request.resource.data.bookmarks.size() <= 50))
+        && (!('preferences' in request.resource.data) || request.resource.data.preferences is map);
+      allow delete: if false;
     }
 
     // Groups are private: only members can read them.
@@ -44,7 +62,11 @@ service cloud.firestore {
       allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
 
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['name', 'ownerId', 'memberIds', 'createdAt'])
+        && request.resource.data.keys().hasOnly([
+          'name', 'ownerId', 'memberIds', 'modIds', 'mutedIds', 'slowModeSec',
+          'createdAt', 'lastMessageAt', 'lastMessageText', 'lastMessageSender',
+          'pinnedMessage', 'theme', 'typing'
+        ])
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.memberIds == [request.auth.uid]
         && request.resource.data.name is string
@@ -62,7 +84,7 @@ service cloud.firestore {
           && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
           && exists(/databases/$(database)/documents/invites/$(groupId + '_' + request.auth.uid))
         )
-        // 2) Leave a group (the owner cannot leave).
+        // 2) Leave a group (the owner cannot leave without transferring ownership).
         || (
           request.auth.uid in resource.data.memberIds
           && resource.data.ownerId != request.auth.uid
@@ -71,16 +93,56 @@ service cloud.firestore {
           && resource.data.memberIds.hasAll(request.resource.data.memberIds)
           && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
         )
+        // 3) Member updates latest message preview metadata when sending a message.
+        || (
+          request.auth.uid in resource.data.memberIds
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessageAt', 'lastMessageText', 'lastMessageSender'])
+          && request.resource.data.lastMessageAt == request.time
+        )
+        // 4) Member typing presence heartbeat.
+        || (
+          request.auth.uid in resource.data.memberIds
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['typing'])
+          && request.resource.data.typing is map
+        )
+        // 5) Owner management: rename, theme, pins, roles, mutes, slowMode, kick member, or transfer ownership.
+        || (
+          request.auth.uid in resource.data.memberIds
+          && resource.data.ownerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'ownerId', 'pinnedMessage', 'theme', 'modIds', 'mutedIds', 'slowModeSec', 'memberIds'
+          ])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 60
+          && request.resource.data.ownerId in request.resource.data.memberIds
+          && request.auth.uid in request.resource.data.memberIds
+        )
+        // 6) Moderator actions: mute/unmute, kick non-owner members, or pin announcements.
+        || (
+          request.auth.uid in resource.data.memberIds
+          && ('modIds' in resource.data)
+          && request.auth.uid in resource.data.modIds
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'mutedIds', 'memberIds', 'pinnedMessage'
+          ])
+          && resource.data.ownerId in request.resource.data.memberIds
+        )
       );
 
-      allow delete: if false;
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
     }
 
     match /groups/{groupId}/messages/{messageId} {
       allow read: if isMember(groupId);
 
       allow create: if isMember(groupId)
-        && request.resource.data.keys().hasOnly(['text', 'senderId', 'senderUsername', 'createdAt'])
+        && isNotMuted(groupId)
+        && request.resource.data.keys().hasOnly([
+          'text', 'senderId', 'senderUsername', 'createdAt', 'reactions',
+          'replyTo', 'threadRootId', 'replyCount', 'attachment',
+          'editedAt', 'deleted', 'poll', 'forwardedFrom'
+        ])
         && request.resource.data.senderId == request.auth.uid
         && request.resource.data.senderUsername ==
              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.username
@@ -89,10 +151,39 @@ service cloud.firestore {
         && request.resource.data.text.size() <= 2000
         && request.resource.data.createdAt == request.time;
 
-      allow update, delete: if false;
+      allow update: if isMember(groupId) && (
+        // Any member can toggle reactions
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+          && request.resource.data.reactions is map
+        )
+        // Unmuted members can cast/change poll votes
+        || (
+          isNotMuted(groupId)
+          && ('poll' in resource.data)
+          && resource.data.poll != null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['poll'])
+          && request.resource.data.poll is map
+        )
+        // Message author can edit text or soft-delete their own message
+        || (
+          resource.data.senderId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt', 'deleted'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 2000
+        )
+        // Unmuted member increments replyCount when posting a thread reply
+        || (
+          isNotMuted(groupId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replyCount'])
+          && request.resource.data.replyCount is int
+        )
+      );
+
+      allow delete: if false;
     }
 
-    // Doc id is "<groupId>_<inviteeUid>" so rules can look an invite up directly.
     match /invites/{inviteId} {
       allow read: if signedIn() && (
         resource == null
@@ -106,14 +197,12 @@ service cloud.firestore {
         && inviteId == request.resource.data.groupId + '_' + request.resource.data.toUid
         && request.resource.data.fromUid == request.auth.uid
         && request.resource.data.toUid != request.auth.uid
-        // only the group owner can invite, and not someone who is already in
         && get(groupPath(request.resource.data.groupId)).data.ownerId == request.auth.uid
         && !(request.resource.data.toUid in get(groupPath(request.resource.data.groupId)).data.memberIds)
         && request.resource.data.createdAt == request.time;
 
       allow update: if false;
 
-      // invitee declines, or inviter cancels
       allow delete: if signedIn() && (
         resource.data.toUid == request.auth.uid
         || resource.data.fromUid == request.auth.uid

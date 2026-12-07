@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   collection,
   doc,
@@ -13,11 +13,68 @@ import {
   type Timestamp,
 } from "firebase/firestore";
 import { db } from "./firebase";
-import type { Group, Invite, Message, UserProfile } from "./types";
+import { touchUserPresence } from "./db";
+import type { Group, Invite, Message, PresenceStatus, UserProfile } from "./types";
 
 const ms = (t?: Timestamp | null) => (t ? t.toMillis() : Number.MAX_SAFE_INTEGER);
 
-/** Groups the user belongs to, newest first. */
+export function getEffectiveStatusText(
+  user: Pick<UserProfile, "statusText" | "statusExpiresAtMs">,
+  nowMs: number = Date.now()
+): string {
+  if (user.statusExpiresAtMs && user.statusExpiresAtMs <= nowMs) {
+    return "Online";
+  }
+  return user.statusText || "Online";
+}
+
+export function getPresenceState(
+  user: Pick<UserProfile, "lastActiveAtMs" | "preferences" | "statusText" | "statusExpiresAtMs">,
+  nowMs: number = Date.now()
+): { state: PresenceStatus; label: string } {
+  if (user.preferences?.doNotDisturb) {
+    return { state: "dnd", label: "Do Not Disturb" };
+  }
+  const activeMs = user.lastActiveAtMs ?? 0;
+  const elapsed = nowMs - activeMs;
+  if (!activeMs || elapsed > 5 * 60 * 1000) {
+    return { state: "offline", label: "Offline" };
+  }
+  if (elapsed > 90 * 1000) {
+    return { state: "away", label: "Away" };
+  }
+  return { state: "online", label: getEffectiveStatusText(user, nowMs) };
+}
+
+export function usePresenceHeartbeat(uid?: string) {
+  useEffect(() => {
+    if (!uid) return;
+    let lastSent = 0;
+
+    const ping = () => {
+      const now = Date.now();
+      if (now - lastSent < 45_000) return;
+      lastSent = now;
+      void touchUserPresence(uid).catch(() => {});
+    };
+
+    ping();
+    const interval = setInterval(ping, 60_000);
+    const onFocus = () => ping();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") ping();
+    };
+
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [uid]);
+}
+
 export function useMyGroups(uid?: string) {
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
@@ -31,7 +88,10 @@ export function useMyGroups(uid?: string) {
         const list = snap.docs.map(
           (d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }) as Group
         );
-        list.sort((a, b) => ms(b.createdAt) - ms(a.createdAt));
+        list.sort(
+          (a, b) =>
+            ms(b.lastMessageAt ?? b.createdAt) - ms(a.lastMessageAt ?? a.createdAt)
+        );
         setGroups(list);
         setLoading(false);
       },
@@ -45,7 +105,25 @@ export function useMyGroups(uid?: string) {
   return { groups, loading };
 }
 
-/** Pending invitations addressed to the user. */
+export function useLiveUserProfile(uid?: string) {
+  const [liveProfile, setLiveProfile] = useState<UserProfile | null>(null);
+
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(
+      doc(db, "users", uid),
+      (snap) => {
+        if (snap.exists()) {
+          setLiveProfile(snap.data({ serverTimestamps: "estimate" }) as UserProfile);
+        }
+      },
+      (err) => console.error(err)
+    );
+  }, [uid]);
+
+  return liveProfile;
+}
+
 export function useMyInvites(uid?: string) {
   const [invites, setInvites] = useState<Invite[]>([]);
 
@@ -68,7 +146,6 @@ export function useMyInvites(uid?: string) {
   return invites;
 }
 
-/** Pending invites the owner has sent for one group. */
 export function useGroupInvites(groupId?: string, uid?: string) {
   const [invites, setInvites] = useState<Invite[]>([]);
 
@@ -95,7 +172,6 @@ export function useGroupInvites(groupId?: string, uid?: string) {
 
 export type GroupStatus = "loading" | "ok" | "denied";
 
-/** Live group document. Non-members (or missing groups) resolve to "denied". */
 export function useGroup(groupId: string) {
   const [group, setGroup] = useState<Group | null>(null);
   const [status, setStatus] = useState<GroupStatus>("loading");
@@ -124,17 +200,23 @@ export function useGroup(groupId: string) {
   return { group, status };
 }
 
-/** Latest 200 messages, live. Pass undefined to stay idle. */
+const PAGE_STEP = 50;
+
 export function useMessages(groupId?: string) {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [limitCount, setLimitCount] = useState(PAGE_STEP);
 
   useEffect(() => {
+    setLimitCount(PAGE_STEP);
     setMessages([]);
+  }, [groupId]);
+
+  useEffect(() => {
     if (!groupId) return;
     const q = query(
       collection(db, "groups", groupId, "messages"),
       orderBy("createdAt", "asc"),
-      limitToLast(200)
+      limitToLast(limitCount)
     );
     return onSnapshot(
       q,
@@ -146,12 +228,17 @@ export function useMessages(groupId?: string) {
         ),
       (err) => console.error(err)
     );
-  }, [groupId]);
+  }, [groupId, limitCount]);
 
-  return messages;
+  const loadOlder = useCallback(() => {
+    setLimitCount((c) => c + PAGE_STEP);
+  }, []);
+
+  const hasMore = messages.length >= limitCount;
+
+  return { messages, loadOlder, hasMore };
 }
 
-/** Resolves member uids to profiles (usernames). */
 export function useMembers(memberIds: string[]) {
   const key = [...memberIds].sort().join(",");
   const [members, setMembers] = useState<UserProfile[]>([]);

@@ -16,22 +16,19 @@ const body = Instrument_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Group Chat",
-  description: "Private group chats. Invite people by username.",
+  title: "PulseChat — Neon Group & Direct Rooms",
+  description: "Private group chats with neon dark UI, reactions, search, and username invites.",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F2F4FA" },
-    { media: "(prefers-color-scheme: dark)", color: "#0D0F1E" },
-  ],
+  themeColor: "#0e0a1a",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${body.variable}`}>
+    <html lang="en" className={`${display.variable} ${body.variable} dark`}>
       <body>
         <AuthProvider>{children}</AuthProvider>
       </body>

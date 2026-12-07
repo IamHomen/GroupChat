@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { FormEvent, Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   createUserWithEmailAndPassword,
   deleteUser,
@@ -13,8 +13,9 @@ import { friendlyError } from "@/lib/errors";
 import { useAuth } from "@/context/AuthContext";
 import { BubbleIcon } from "@/components/icons";
 
-export default function LoginPage() {
+function LoginInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user, profile, loading, refreshProfile } = useAuth();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
@@ -23,9 +24,13 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const rawNext = searchParams.get("next") || "";
+  const safeNext =
+    rawNext.startsWith("/chat") && !rawNext.startsWith("//") ? rawNext : "/chat";
+
   useEffect(() => {
-    if (!loading && user && profile) router.replace("/chat");
-  }, [loading, user, profile, router]);
+    if (!loading && user && profile) router.replace(safeNext);
+  }, [loading, user, profile, router, safeNext]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -33,12 +38,12 @@ export default function LoginPage() {
     setBusy(true);
     try {
       if (mode === "signup") {
-        const name = validateUsername(username); // fail fast, before creating the account
+        const name = validateUsername(username);
         const cred = await createUserWithEmailAndPassword(auth, email, password);
         try {
           await claimUsername(cred.user.uid, name);
         } catch (err) {
-          await deleteUser(cred.user); // roll back so the email isn't left half-registered
+          await deleteUser(cred.user);
           throw err;
         }
         await refreshProfile();
@@ -59,7 +64,7 @@ export default function LoginPage() {
           <span className="stage-mark">
             <BubbleIcon width={20} height={20} />
           </span>
-          Group Chat
+          PulseChat
         </div>
 
         <div>
@@ -171,5 +176,13 @@ export default function LoginPage() {
         </form>
       </section>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="center muted">Loading…</div>}>
+      <LoginInner />
+    </Suspense>
   );
 }

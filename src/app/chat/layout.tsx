@@ -12,8 +12,14 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
   const pathname = usePathname();
 
   useEffect(() => {
-    if (!loading && !user) router.replace("/login");
-  }, [loading, user, router]);
+    if (!loading && !user) {
+      const nextParam =
+        pathname && pathname.startsWith("/chat/")
+          ? `?next=${encodeURIComponent(pathname)}`
+          : "";
+      router.replace(`/login${nextParam}`);
+    }
+  }, [loading, user, router, pathname]);
 
   if (loading || !user) return <div className="center muted">Loading…</div>;
   if (!profile) return <ClaimUsername />;
